@@ -39,6 +39,10 @@ export default function PoseDetectionPage() {
   
   const lastKeypointsRef = useRef<Keypoint[]>([])
   const inactiveTimerRef = useRef<number>(0)
+  const smoothedKeypointsRef = useRef<Map<string, Keypoint>>(new Map())
+
+  // Smoothing factor: 0 = no smoothing, 1 = max smoothing (0.7 is a good balance)
+  const SMOOTHING_FACTOR = 0.7
 
   useEffect(() => {
     let detector: any = null
@@ -119,11 +123,12 @@ export default function PoseDetectionPage() {
                 console.log('🎯 First pose detected! Keypoints:', keypoints.length)
               }
 
-              // Check activity (movement detection)
+              // Check activity with RAW keypoints (need actual movement)
               checkActivity(keypoints)
 
-              // Draw stick figure
-              drawStickFigure(ctx, keypoints, canvas.width, canvas.height)
+              // Draw with SMOOTHED keypoints (for visual stability)
+              const smoothedKeypoints = smoothKeypoints(keypoints)
+              drawStickFigure(ctx, smoothedKeypoints, canvas.width, canvas.height)
             } else {
               // Log if no pose detected (only occasionally to avoid spam)
               if (Math.random() < 0.01) {
@@ -143,6 +148,25 @@ export default function PoseDetectionPage() {
         setError(err.message || 'Failed to initialize')
         setIsLoading(false)
       }
+    }
+
+    function smoothKeypoints(keypoints: Keypoint[]): Keypoint[] {
+      return keypoints.map(kp => {
+        if (!kp.name || (kp.score || 0) < 0.3) return kp
+
+        const prev = smoothedKeypointsRef.current.get(kp.name)
+        if (prev) {
+          // Exponential moving average
+          const smoothedX = prev.x * SMOOTHING_FACTOR + kp.x * (1 - SMOOTHING_FACTOR)
+          const smoothedY = prev.y * SMOOTHING_FACTOR + kp.y * (1 - SMOOTHING_FACTOR)
+          const smoothed = { ...kp, x: smoothedX, y: smoothedY }
+          smoothedKeypointsRef.current.set(kp.name, smoothed)
+          return smoothed
+        } else {
+          smoothedKeypointsRef.current.set(kp.name, kp)
+          return kp
+        }
+      })
     }
 
     function checkActivity(keypoints: Keypoint[]) {
